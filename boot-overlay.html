@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hagemi Boot Overlay</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    }
+    body.demo-mode {
+      background: #1e1f29;
+    }
+    #demo-bg {
+      display: none;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+    }
+    #demo-app-mock {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background: #23242e;
+      color: #e4e5f1;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 14px;
+    }
+    body.demo-mode #demo-app-mock {
+      display: flex;
+    }
+    #stage {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      overflow: hidden;
+      background: #f4f3fc;
+      transform-origin: center center;
+      transition: opacity 0.22s ease-out;
+    }
+    video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+    }
+
+    /* Dynamic Antigravity virtual window portal synced to Hagemi's stretching hands */
+    #portal-world {
+      position: fixed;
+      display: none;
+      z-index: 2;
+      overflow: hidden;
+      pointer-events: none;
+      border-radius: 14px;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(92, 76, 168, 0.32) 0%, rgba(36, 37, 50, 0.86) 66%, #22232d 100%);
+      border: 2px solid rgba(196, 181, 253, 0.72);
+      box-shadow:
+        inset 0 0 28px rgba(216, 198, 255, 0.24),
+        0 0 28px rgba(167, 139, 250, 0.36);
+      transform-origin: center center;
+    }
+    #portal-wp {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: brightness(0.76) saturate(1.04);
+    }
+    #portal-scrim {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 50% 46%, rgba(167, 139, 250, 0.14), rgba(26, 27, 38, 0.56));
+    }
+    #portal-logo-wrap {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+    }
+    #portal-logo {
+      width: 58px;
+      height: 58px;
+      color: #f0f2ff;
+      filter: drop-shadow(0 0 18px rgba(176, 192, 255, 0.75));
+      animation: logo-breathe 2.0s infinite ease-in-out;
+    }
+    @keyframes logo-breathe {
+      0%, 100% { opacity: 0.74; transform: scale(0.95); }
+      50% { opacity: 1.0; transform: scale(1.05); }
+    }
+    #portal-caption {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: rgba(236, 234, 255, 0.88);
+      text-shadow: 0 2px 12px rgba(18, 16, 40, 0.65);
+      white-space: nowrap;
+    }
+
+    /* Bottom-right persistent sound toggle (default OFF, remembers user's choice) */
+    #sfx-toggle {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 25;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 9999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.2;
+      cursor: pointer;
+      -webkit-app-region: no-drag;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      transition: transform 0.14s ease, opacity 0.28s ease, background-color 0.2s ease, border-color 0.2s ease;
+    }
+    #sfx-toggle:hover { transform: translateY(-1px); }
+    #sfx-toggle:active { transform: scale(0.96); }
+    #sfx-toggle[data-on="false"] {
+      background: rgba(255, 255, 255, 0.86);
+      color: #554476;
+      border: 1.5px solid rgba(167, 139, 250, 0.48);
+      box-shadow: 0 5px 18px rgba(88, 56, 155, 0.16);
+    }
+    #sfx-toggle[data-on="true"] {
+      background: rgba(139, 92, 246, 0.94);
+      color: #ffffff;
+      border: 1.5px solid rgba(250, 204, 21, 0.72);
+      box-shadow: 0 5px 20px rgba(139, 92, 246, 0.36);
+    }
+    #sfx-toggle.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #drag-strip {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 36px;
+      z-index: 10;
+      -webkit-app-region: drag;
+    }
+  </style>
+</head>
+<body>
+  <div id="demo-app-mock">
+    <svg width="52" height="52" viewBox="0 0 180 180" fill="none" style="color: #6b6e82; opacity: 0.65;">
+      <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" fill="currentColor" />
+    </svg>
+    <div style="font-size: 20px; font-weight: 600;">欢迎回来，Antigravity 已就绪</div>
+    <div style="font-size: 13px; color: #9ea0b4;">演示模式 · 刷新页面可重播（按 Esc 可跳过）</div>
+  </div>
+  <img id="demo-bg" alt="" />
+
+  <div id="stage">
+    <video id="boot-video" playsinline preload="auto" muted></video>
+  </div>
+
+  <!-- Translucent Antigravity Portal synced directly to Hagemi's framing hands -->
+  <div id="portal-world">
+    <img id="portal-wp" alt="" />
+    <div id="portal-scrim"></div>
+    <div id="portal-logo-wrap">
+      <svg id="portal-logo" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" fill="currentColor" />
+      </svg>
+      <div id="portal-caption">Antigravity</div>
+    </div>
+  </div>
+
+  <!-- Bottom-right persistent sound toggle (default OFF) -->
+  <button id="sfx-toggle" type="button" data-on="false" aria-pressed="false" title="切换启动音效（自动记住上次选择）">
+    <span id="sfx-icon" aria-hidden="true">🔇</span>
+    <span id="sfx-label">音效关</span>
+  </button>
+
+  <div id="drag-strip"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var params = new URLSearchParams(window.location.search || '');
+      var isDemo = params.get('demo') === '1';
+      var wpParam = params.get('wp') || '';
+      var SOUND_KEY = 'hagemi_boot_sound_enabled_v1';
+
+      // Calibrated to assets/hagemi_boot.mp4 (1920x1080, 5.97s):
+      // 0.00 - 1.75s: Cat-paw greeting wave
+      // 1.75 - 2.50s: Compact framing gesture around face
+      // 2.50 - 3.30s: Hands stretch wide apart while she gives a playful wink
+      // 3.30 - 4.60s: Wide outstretched horizontal rectangle held with sparkling smile
+      // 4.60 - 5.90s: Portal expands from her stretched hands to cover 100% of Antigravity window
+      var SMALL_PORTAL = { x: 0.365, y: 0.285, w: 0.295, h: 0.345, rot: 8.5 };
+      var WIDE_PORTAL  = { x: 0.156, y: 0.180, w: 0.710, h: 0.550, rot: 0.0 };
+
+      var PORTAL_IN_START = 2.20;   // Subtle translucent portal emerges inside her compact fingers
+      var STRETCH_START   = 2.55;   // Follows her stretching hands outward
+      var STRETCH_END     = 3.30;   // Locks cleanly into her max outstretched L-hands
+      var EXPAND_START    = 4.55;   // Continues expanding beyond her hands to fill 100% of window
+      var EXPAND_END      = 5.82;   // Seamless dissolve into real Antigravity main window
+      var DURATION        = 5.95;
+
+      var stage = document.getElementById('stage');
+      var video = document.getElementById('boot-video');
+      var portalWorld = document.getElementById('portal-world');
+      var portalWp = document.getElementById('portal-wp');
+      var portalLogoWrap = document.getElementById('portal-logo-wrap');
+      var demoBg = document.getElementById('demo-bg');
+      var sfxBtn = document.getElementById('sfx-toggle');
+      var sfxIcon = document.getElementById('sfx-icon');
+      var sfxLabel = document.getElementById('sfx-label');
+
+      var hubReady = isDemo;
+      var hubReadyAt = isDemo ? 0 : -1;
+      var finished = false;
+      var rafId = 0;
+
+      // ---- Persistent Sound Toggle (default OFF) ----
+      var soundEnabled = false;
+      try {
+        soundEnabled = localStorage.getItem(SOUND_KEY) === 'true';
+      } catch (_) {}
+
+      function applySoundState() {
+        sfxBtn.dataset.on = String(soundEnabled);
+        sfxBtn.setAttribute('aria-pressed', String(soundEnabled));
+        sfxIcon.textContent = soundEnabled ? '🔊' : '🔇';
+        sfxLabel.textContent = soundEnabled ? '音效开' : '音效关';
+        video.muted = !soundEnabled;
+      }
+
+      sfxBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        soundEnabled = !soundEnabled;
+        try { localStorage.setItem(SOUND_KEY, String(soundEnabled)); } catch (_) {}
+        applySoundState();
+      });
+
+      function toFileUrl(p) {
+        if (!p) return '';
+        if (/^(file|https?|data):/i.test(p)) return p;
+        var norm = p.replace(/\\/g, '/');
+        if (/^[a-zA-Z]:\//.test(norm)) return encodeURI('file:///' + norm);
+        return encodeURI(norm);
+      }
+
+      var wpUrl = toFileUrl(wpParam);
+      if (wpUrl) {
+        portalWp.src = wpUrl;
+        portalWp.addEventListener('error', function () {
+          portalWp.style.display = 'none';
+        });
+      } else {
+        portalWp.style.display = 'none';
+      }
+
+      if (isDemo) {
+        document.body.classList.add('demo-mode');
+        if (wpUrl) {
+          demoBg.src = wpUrl;
+          demoBg.style.display = 'block';
+          demoBg.addEventListener('error', function () {
+            demoBg.style.display = 'none';
+          });
+        }
+      }
+
+      video.src = './assets/hagemi_boot.mp4';
+      applySoundState();
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function smoothstep(t) {
+        var c = clamp(t, 0, 1);
+        return c * c * (3 - 2 * c);
+      }
+
+      function easeOutCubic(t) {
+        var c = clamp(t, 0, 1);
+        return 1 - Math.pow(1 - c, 3);
+      }
+
+      // Keeps 16:9 aspect ratio cleanly on any window size without distortion
+      function getVideoCoverBox(vw, vh) {
+        var vidAspect = 16 / 9;
+        var viewAspect = vw / Math.max(1, vh);
+        var rw = vw;
+        var rh = vh;
+        var ox = 0;
+        var oy = 0;
+        if (viewAspect > vidAspect) {
+          rw = vw;
+          rh = vw / vidAspect;
+          oy = (vh - rh) * 0.5;
+        } else if (viewAspect < vidAspect) {
+          rh = vh;
+          rw = vh * vidAspect;
+          ox = (vw - rw) * 0.5;
+        }
+        return { ox: ox, oy: oy, rw: rw, rh: rh };
+      }
+
+      function rectInView(box, vw, vh, norm) {
+        var x1 = clamp(box.ox + norm.x * box.rw, 0, vw);
+        var y1 = clamp(box.oy + norm.y * box.rh, 0, vh);
+        var x2 = clamp(box.ox + (norm.x + norm.w) * box.rw, 0, vw);
+        var y2 = clamp(box.oy + (norm.y + norm.h) * box.rh, 0, vh);
+        return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
+      }
+
+      function signalTitle(title) {
+        if (finished) return;
+        finished = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        document.title = title;
+      }
+
+      window.__agHubReady = function () {
+        if (!hubReady) {
+          hubReady = true;
+          hubReadyAt = video.currentTime || 0;
+        }
+      };
+
+      function skipPlayback() {
+        if (finished) return;
+        sfxBtn.classList.add('fade-out');
+        portalWorld.style.opacity = '0';
+        stage.style.opacity = '0';
+        setTimeout(function () {
+          try { video.pause(); } catch (_) {}
+          signalTitle('__AG_BOOT_SKIP__');
+        }, 220);
+      }
+
+      window.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') skipPlayback();
+      });
+
+      video.addEventListener('ended', function () {
+        signalTitle('__AG_BOOT_DONE__');
+      });
+
+      video.addEventListener('error', function () {
+        signalTitle('__AG_BOOT_FAIL__');
+      });
+
+      function placePortal(x1, y1, w, h, radius, rotDeg) {
+        portalWorld.style.display = 'block';
+        portalWorld.style.left = x1.toFixed(1) + 'px';
+        portalWorld.style.top = y1.toFixed(1) + 'px';
+        portalWorld.style.width = Math.max(1, w).toFixed(1) + 'px';
+        portalWorld.style.height = Math.max(1, h).toFixed(1) + 'px';
+        portalWorld.style.borderRadius = radius.toFixed(1) + 'px';
+        portalWorld.style.transform = rotDeg ? ('rotate(' + rotDeg.toFixed(2) + 'deg)') : 'none';
+      }
+
+      function tick() {
+        if (finished) return;
+
+        var t = video.currentTime || 0;
+        var dur = Number.isFinite(video.duration) && video.duration > 1 ? video.duration : DURATION;
+        var vw = window.innerWidth || 1280;
+        var vh = window.innerHeight || 720;
+        var box = getVideoCoverBox(vw, vh);
+
+        var smallRect = rectInView(box, vw, vh, SMALL_PORTAL);
+        var wideRect = rectInView(box, vw, vh, WIDE_PORTAL);
+
+        if (t < PORTAL_IN_START) {
+          portalWorld.style.display = 'none';
+          stage.style.background = '#f4f3fc';
+          stage.style.transform = 'scale(1)';
+          stage.style.opacity = '1';
+        } else if (!hubReady || t < EXPAND_START) {
+          // Track Hagemi's hands as she widens her framing gesture and winks!
+          var fadeInU = easeOutCubic(clamp((t - PORTAL_IN_START) / 0.45, 0, 1));
+          var stretchU = smoothstep(clamp((t - STRETCH_START) / (STRETCH_END - STRETCH_START), 0, 1));
+
+          var px = lerp(smallRect.x, wideRect.x, stretchU);
+          var py = lerp(smallRect.y, wideRect.y, stretchU);
+          var pw = lerp(smallRect.w, wideRect.w, stretchU);
+          var ph = lerp(smallRect.h, wideRect.h, stretchU);
+          var prot = lerp(SMALL_PORTAL.rot, WIDE_PORTAL.rot, stretchU);
+
+          // Stay gently translucent (0.42 -> 0.72) while she winks so her face still shines adorably,
+          // then solidify cleanly right before expanding to full screen!
+          var targetOpacity = lerp(0.42, 0.78, stretchU) * fadeInU;
+          placePortal(px, py, pw, ph, lerp(12, 16, stretchU), prot);
+          portalWorld.style.opacity = targetOpacity.toFixed(3);
+          portalLogoWrap.style.opacity = lerp(0.55, 1.0, stretchU).toFixed(3);
+
+          stage.style.background = '#f4f3fc';
+          stage.style.transform = 'scale(1)';
+          stage.style.opacity = '1';
+        } else {
+          // Final expansion: virtual Antigravity portal grows from her stretched hands to 100% of window
+          stage.style.background = 'transparent';
+          sfxBtn.classList.add('fade-out');
+
+          var startT = Math.max(EXPAND_START, hubReadyAt);
+          var endT = Math.min(EXPAND_END, dur - 0.08);
+          var span = Math.max(0.30, endT - startT);
+          var u = smoothstep(clamp((t - startT) / span, 0, 1));
+
+          var cx = lerp(wideRect.x, 0, u);
+          var cy = lerp(wideRect.y, 0, u);
+          var cw = lerp(wideRect.w, vw, u);
+          var ch = lerp(wideRect.h, vh, u);
+          placePortal(cx, cy, cw, ch, lerp(16, 0, u), 0);
+
+          // Rise briefly to full opacity as it covers the screen, then smoothly dissolve into real Antigravity!
+          var coverIn = lerp(0.78, 1.0, smoothstep(clamp(u / 0.35, 0, 1)));
+          var handoffFade = smoothstep(clamp((u - 0.58) / 0.42, 0, 1));
+          portalWorld.style.opacity = (coverIn * (1 - handoffFade)).toFixed(3);
+          portalWorld.style.borderColor = 'rgba(196, 181, 253, ' + (0.72 * (1 - u)).toFixed(3) + ')';
+
+          var logoFade = 1 - smoothstep(clamp(u / 0.48, 0, 1));
+          portalLogoWrap.style.opacity = logoFade.toFixed(3);
+
+          stage.style.transform = 'scale(' + lerp(1.0, 1.14, u).toFixed(4) + ')';
+          stage.style.opacity = (1 - u).toFixed(3);
+
+          if (t >= dur - 0.05) {
+            signalTitle('__AG_BOOT_DONE__');
+            return;
+          }
+        }
+
+        rafId = requestAnimationFrame(tick);
+      }
+
+      video.play().catch(function () {
+        video.muted = true;
+        soundEnabled = false;
+        applySoundState();
+        video.play().catch(function () {
+          signalTitle('__AG_BOOT_FAIL__');
+        });
+      });
+
+      rafId = requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "hagemi-boot-animation",
+  "displayName": "Hagemi Boot Animation",
+  "description": "Cute pastel Hagemi (catgirl) boot animation for Antigravity desktop: cat-paw wave, framing gesture with playful wink, and seamless Antigravity portal handoff with a persistent sound toggle.",
+  "version": "1.0.0",
+  "logo": "assets/logo.png",
+  "license": "MIT",
+  "keywords": [
+    "boot-animation",
+    "splash",
+    "hagemi",
+    "cute",
+    "antigravity"
+  ]
+}
